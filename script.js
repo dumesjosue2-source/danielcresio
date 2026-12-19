@@ -1657,6 +1657,9 @@
     $('tabBtnAdmin').classList.toggle('active', isAdmin);
     $('tabBtnAdmin').setAttribute('aria-selected', String(isAdmin));
     saveAdminState();
+    if (isAdmin && getActiveAdminApi().url) {
+      fetchLiveVotes(true);
+    }
   }
 
   function getComputedVoteUrl() {
@@ -1898,9 +1901,10 @@
         adminState.serverBackend = 'local';
         reloadLocalVotes();
         updateQrPreview();
-        if (!silent) {
-          setAdminMsg(`Modo prueba local (${adminState.totalVotes} votos en este navegador). En Vercel → Storage agrega Upstash Redis gratis para recibir votos de todos los celulares.`);
-        }
+        const msg = data.message
+          ? `⚠️ ${data.message}`
+          : `Modo prueba local (${adminState.totalVotes} votos en este navegador). En Vercel → Storage agrega Upstash Redis gratis para recibir votos de todos los celulares.`;
+        setAdminMsg(msg);
         return;
       }
 
@@ -1928,7 +1932,7 @@
         reloadLocalVotes();
         updateQrPreview();
         if (!silent) {
-          setAdminMsg(`Usando votos locales (${adminState.totalVotes}). Verifica que la carpeta api/votes.js esté subida en Vercel.`);
+          setAdminMsg(`No se pudo conectar con /api/votes. Verifica que el proyecto se haya redeployado en Vercel y que api/votes.js esté en la raíz. (${adminState.totalVotes} votos locales)`);
         }
       } else if (!silent) {
         setAdminMsg('No se pudo conectar con Google Apps Script. Revisa la URL y los permisos de acceso.');

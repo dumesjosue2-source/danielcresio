@@ -7,8 +7,25 @@
  */
 
 function getRedisConfig() {
-  const url = (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
+  let url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
+  let token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
+
+  // Soporta prefijos personalizados creados desde Vercel Marketplace / Storage
+  if (!url || !token) {
+    const keys = Object.keys(process.env);
+    const urlKey = keys.find((k) => /(^|_)(KV|REDIS)_REST(_API)?_URL$/i.test(k) && process.env[k]);
+    if (urlKey) {
+      url = process.env[urlKey];
+      const prefix = urlKey.replace(/(KV|REDIS)_REST(_API)?_URL$/i, '');
+      const tokenKey = keys.find(
+        (k) => k.startsWith(prefix) && /(KV|REDIS)_REST(_API)?_TOKEN$/i.test(k) && process.env[k]
+      ) || keys.find((k) => /(^|_)(KV|REDIS)_REST(_API)?_TOKEN$/i.test(k) && process.env[k]);
+      if (tokenKey) token = process.env[tokenKey];
+    }
+  }
+
+  url = String(url || '').replace(/\/+$/, '');
+  token = String(token || '').trim();
   return url && token ? { url, token } : null;
 }
 
@@ -82,12 +99,20 @@ module.exports = async function handler(req, res) {
   const sheetsUrl = getSheetsUrl();
 
   if (!redis && !sheetsUrl) {
+    const hasRedisTcpUrl = Boolean(process.env.REDIS_URL || process.env.KV_URL);
     return res.status(200).json({
       ok: true,
       backend: 'unconfigured',
       total: 0,
       counts: {},
-      message: 'Falta conectar Upstash Redis (Vercel Storage) o APPS_SCRIPT_URL.'
+      envStatus: {
+        hasRedisRest: false,
+        hasSheetsUrl: false,
+        hasRedisTcpUrl
+      },
+      message: hasRedisTcpUrl
+        ? 'Se detectó REDIS_URL pero falta UPSTASH_REDIS_REST_URL y UPSTASH_REDIS_REST_TOKEN (crea Upstash Redis en Vercel → Storage).'
+        : 'Falta conectar Upstash Redis (en Vercel → Storage → Create Database → Upstash Redis → Connect → Redeploy) o APPS_SCRIPT_URL.'
     });
   }
 

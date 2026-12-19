@@ -714,8 +714,10 @@
                 : { 'Content-Type': 'application/json' },
               body: JSON.stringify(payload)
             });
-            if (!resp.ok) throw new Error('Error del servidor');
-            const data = await resp.json().catch(() => ({ ok: true }));
+            const data = await resp.json().catch(() => null);
+            if (!resp.ok) {
+              throw new Error((data && data.message) || `Error del servidor (${resp.status})`);
+            }
             if (data && data.backend === 'unconfigured') {
               addLocalPanelVote(selected.code);
               saveVote({ code: selected.code, name: selected.name, localOnly: true });
@@ -743,7 +745,8 @@
             showThanks(payload, true);
           }
         } catch (err) {
-          $('modalError').textContent = 'No se pudo conectar para guardar tu voto. Revisa tu conexión e inténtalo de nuevo.';
+          const detail = err && err.message ? ` (${err.message})` : '';
+          $('modalError').textContent = `No se pudo conectar para guardar tu voto${detail}. Revisa tu conexión e inténtalo de nuevo.`;
           $('btnConfirmSend').disabled = false;
           $('btnConfirmSend').textContent = '✅ Sí, confirmar mi voto';
           sending = false;

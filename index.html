@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <title>Sorteo: Príncipe y Princesa de Navidad</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Sorteo interactivo y elegante para elegir al Príncipe y la Princesa de Navidad.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <canvas id="snowCanvas" aria-hidden="true"></canvas>
+  <canvas id="fxCanvas" aria-hidden="true"></canvas>
+
+  <div class="lights" aria-hidden="true">
+    <span></span><span></span><span></span><span></span><span></span><span></span>
+    <span></span><span></span><span></span><span></span><span></span><span></span>
+    <span></span><span></span><span></span><span></span><span></span><span></span>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon" aria-hidden="true">🎄</span>
+      <span class="brand-text">Gala Navideña</span>
+    </div>
+    <nav class="toolbar" aria-label="Controles de presentación">
+      <button type="button" class="tool-btn active" id="btnToggleSetup" title="Mostrar u ocultar la configuración y listas (M)">
+        <span aria-hidden="true">👥</span>
+        <span class="tool-label">Participantes</span>
+      </button>
+      <button type="button" class="tool-btn active" id="btnSound" title="Activar o silenciar efectos de sonido">
+        <span id="soundIcon" aria-hidden="true">🔊</span>
+        <span class="tool-label">Sonido</span>
+      </button>
+      <button type="button" class="tool-btn active" id="btnSnow" title="Activar o pausar la nieve">
+        <span aria-hidden="true">❄️</span>
+        <span class="tool-label">Nieve</span>
+      </button>
+      <button type="button" class="tool-btn active" id="btnCountdown" title="Activar o desactivar la cuenta regresiva 3-2-1">
+        <span aria-hidden="true">⏱️</span>
+        <span class="tool-label">3-2-1</span>
+      </button>
+      <button type="button" class="tool-btn" id="btnTheme" title="Cambiar entre modo noche y modo claro">
+        <span id="themeIcon" aria-hidden="true">☀️</span>
+        <span class="tool-label">Tema</span>
+      </button>
+      <button type="button" class="tool-btn" id="btnFullscreen" title="Pantalla completa (F)">
+        <span aria-hidden="true">⛶</span>
+        <span class="tool-label">Pantalla completa</span>
+      </button>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="event-pill" id="eventBadgeDisplay">Gran Sorteo de Navidad 2026</div>
+      <h1>
+        <span class="title-ornament" aria-hidden="true">✦</span>
+        Príncipe y Princesa de Navidad
+        <span class="title-ornament" aria-hidden="true">✦</span>
+      </h1>
+      <p class="sub" id="eventSubtitleDisplay">La magia de la Navidad también se vive con alegría, carisma y espíritu festivo. ¡Participan todos!</p>
+    </section>
+
+    <section class="setup-panel" id="setupPanel" aria-label="Configuración del sorteo">
+      <div class="setup-header">
+        <div>
+          <h2>Configuración de Participantes</h2>
+          <p class="setup-note">Pega un nombre por línea (también funciona copiando desde Excel o separando por comas). Todo se guarda automáticamente en este navegador.</p>
+        </div>
+        <button type="button" class="btn-stage-mode" id="btnStartShow">
+          ✨ Ir al escenario
+        </button>
+      </div>
+
+      <div class="event-meta-grid">
+        <label class="field">
+          <span>Título del evento (opcional)</span>
+          <input type="text" id="inputBadge" placeholder="Ej: Cena de Navidad 2026 · Mi Empresa" maxlength="60">
+        </label>
+        <label class="field">
+          <span>Subtítulo o mensaje</span>
+          <input type="text" id="inputSubtitle" placeholder="Ej: ¡Mucha suerte a todos los participantes!" maxlength="140">
+        </label>
+      </div>
+
+      <div class="options-bar">
+        <div class="checks">
+          <label class="check-pill">
+            <input type="checkbox" id="same">
+            <span>Usar una sola lista para ambos</span>
+          </label>
+          <label class="check-pill">
+            <input type="checkbox" id="excludeAbsent" checked>
+            <span>No repetir ausentes ni ganadores</span>
+          </label>
+        </div>
+        <div class="quick-actions">
+          <button type="button" class="chip-btn" id="btnDemo">✨ Cargar ejemplo</button>
+          <button type="button" class="chip-btn" id="btnShuffle">🔀 Mezclar</button>
+          <button type="button" class="chip-btn danger" id="btnClearLists">🗑️ Limpiar</button>
+        </div>
+      </div>
+
+      <div class="grid lists-grid">
+        <article class="card list-card" id="box1">
+          <div class="card-head">
+            <h3 id="titleList1">🤴 Candidatos a Príncipe</h3>
+            <label class="file-btn" title="Cargar archivo .txt o .csv">
+              📂 Importar
+              <input type="file" id="file1" accept=".txt,.csv,text/plain,text/csv" hidden>
+            </label>
+          </div>
+          <textarea id="l1" placeholder="Carlos Méndez&#10;Mateo Salazar&#10;Andrés López&#10;Un nombre por línea…" spellcheck="false"></textarea>
+          <div class="list-footer">
+            <span class="count" id="c1">0 nombres</span>
+            <span class="dup-badge" id="d1" hidden></span>
+          </div>
+        </article>
+
+        <article class="card list-card" id="box2">
+          <div class="card-head">
+            <h3>👸 Candidatas a Princesa</h3>
+            <label class="file-btn" title="Cargar archivo .txt o .csv">
+              📂 Importar
+              <input type="file" id="file2" accept=".txt,.csv,text/plain,text/csv" hidden>
+            </label>
+          </div>
+          <textarea id="l2" placeholder="Sofía Herrera&#10;Valentina Ríos&#10;Camila Torres&#10;Un nombre por línea…" spellcheck="false"></textarea>
+          <div class="list-footer">
+            <span class="count" id="c2">0 nombres</span>
+            <span class="dup-badge" id="d2" hidden></span>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="stage-section" aria-label="Escenario de sorteo">
+      <div class="grid stage-grid">
+        <article class="card stage prince" id="stage1">
+          <div class="stage-glow" aria-hidden="true"></div>
+          <div class="crown-wrap" id="crown1" aria-hidden="true">
+            <svg viewBox="0 0 64 44" class="crown-svg">
+              <defs>
+                <linearGradient id="goldGrad1" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#ffe799"/>
+                  <stop offset="50%" stop-color="#f2c14e"/>
+                  <stop offset="100%" stop-color="#b8841a"/>
+                </linearGradient>
+              </defs>
+              <path d="M6 36L2 14l16 10 14-18 14 18 16-10-4 22z" fill="url(#goldGrad1)" stroke="#fff4cc" stroke-width="1.5" stroke-linejoin="round"/>
+              <rect x="7" y="36" width="50" height="5.5" rx="2.75" fill="url(#goldGrad1)" stroke="#fff4cc" stroke-width="1"/>
+              <circle cx="32" cy="5.5" r="3" fill="#ffdf7d"/>
+              <circle cx="2.5" cy="13" r="2.2" fill="#ffe9a8"/>
+              <circle cx="61.5" cy="13" r="2.2" fill="#ffe9a8"/>
+              <circle cx="20" cy="30" r="2.4" fill="#c8102e"/>
+              <circle cx="32" cy="28" r="2.9" fill="#1f9d63"/>
+              <circle cx="44" cy="30" r="2.4" fill="#c8102e"/>
+            </svg>
+          </div>
+          <div class="role">Príncipe de Navidad</div>
+          <div class="pool-pill" id="pool1">0 disponibles</div>
+
+          <div class="reel-window" id="win1">
+            <span class="reel-pointer left" aria-hidden="true">▸</span>
+            <span class="reel-pointer right" aria-hidden="true">◂</span>
+            <div class="reel-track" id="reel1">
+              <div class="reel-item placeholder">?</div>
+            </div>
+          </div>
+
+          <button type="button" class="draw-btn prince-btn" id="b1">
+            🎁 Sortear Príncipe
+          </button>
+
+          <div class="winner-actions" id="actions1" hidden>
+            <button type="button" class="mini-btn" id="absent1" title="Marcar como ausente y sortear otra persona">
+              🔄 Ausente · Re-sortear
+            </button>
+            <button type="button" class="mini-btn muted" id="clear1" title="Quitar ganador">
+              ✕ Quitar
+            </button>
+          </div>
+        </article>
+
+        <article class="card stage princess" id="stage2">
+          <div class="stage-glow" aria-hidden="true"></div>
+          <div class="crown-wrap" id="crown2" aria-hidden="true">
+            <svg viewBox="0 0 64 44" class="crown-svg">
+              <defs>
+                <linearGradient id="goldGrad2" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#ffe7b5"/>
+                  <stop offset="50%" stop-color="#f2b866"/>
+                  <stop offset="100%" stop-color="#c27a34"/>
+                </linearGradient>
+              </defs>
+              <path d="M8 36L4 16c6 4 11 5 15 1 3-3 7-7 13-13 6 6 10 10 13 13 4 4 9 3 15-1l-4 20z" fill="url(#goldGrad2)" stroke="#fff0d8" stroke-width="1.5" stroke-linejoin="round"/>
+              <rect x="9" y="36" width="46" height="5.5" rx="2.75" fill="url(#goldGrad2)" stroke="#fff0d8" stroke-width="1"/>
+              <circle cx="32" cy="4.5" r="3" fill="#ff7fa3"/>
+              <circle cx="17" cy="18" r="2.1" fill="#ffe7b5"/>
+              <circle cx="47" cy="18" r="2.1" fill="#ffe7b5"/>
+              <circle cx="20" cy="30" r="2.3" fill="#f7a1b8"/>
+              <circle cx="32" cy="28" r="3" fill="#e61c5d"/>
+              <circle cx="44" cy="30" r="2.3" fill="#f7a1b8"/>
+            </svg>
+          </div>
+          <div class="role">Princesa de Navidad</div>
+          <div class="pool-pill" id="pool2">0 disponibles</div>
+
+          <div class="reel-window" id="win2">
+            <span class="reel-pointer left" aria-hidden="true">▸</span>
+            <span class="reel-pointer right" aria-hidden="true">◂</span>
+            <div class="reel-track" id="reel2">
+              <div class="reel-item placeholder">?</div>
+            </div>
+          </div>
+
+          <button type="button" class="draw-btn princess-btn" id="b2">
+            🎁 Sortear Princesa
+          </button>
+
+          <div class="winner-actions" id="actions2" hidden>
+            <button type="button" class="mini-btn" id="absent2" title="Marcar como ausente y sortear otra persona">
+              🔄 Ausente · Re-sortear
+            </button>
+            <button type="button" class="mini-btn muted" id="clear2" title="Quitar ganador">
+              ✕ Quitar
+            </button>
+          </div>
+        </article>
+      </div>
+
+      <div class="stage-controls">
+        <button type="button" class="both-btn" id="bBoth">
+          👑 Sortear Príncipe y Princesa a la vez
+        </button>
+        <div class="msg" id="msg" role="status" aria-live="polite"></div>
+      </div>
+
+      <div class="final" id="final" aria-live="polite">
+        <div class="final-kicker">🎉 ¡CORONACIÓN COMPLETA! 🎉</div>
+        <div class="final-names">
+          <div class="final-person">
+            <span class="final-label">🤴 Príncipe de Navidad</span>
+            <strong id="f1"></strong>
+          </div>
+          <div class="final-sep" aria-hidden="true">&amp;</div>
+          <div class="final-person">
+            <span class="final-label">👸 Princesa de Navidad</span>
+            <strong id="f2"></strong>
+          </div>
+        </div>
+        <div class="final-actions">
+          <button type="button" class="chip-btn gold" id="btnShowModal">✨ Ver pantalla de coronación</button>
+          <button type="button" class="chip-btn" id="btnDownloadCard">🖼️ Guardar imagen (PNG)</button>
+          <button type="button" class="chip-btn" id="btnCopyResult">📋 Copiar resultado</button>
+          <button type="button" class="chip-btn ghost-red" id="reset">↻ Nuevo sorteo</button>
+        </div>
+      </div>
+
+      <div class="reset-row" id="resetRow">
+        <button type="button" class="ghost-btn" id="resetTop">↻ Reiniciar sorteo</button>
+      </div>
+    </section>
+
+    <details class="history-panel" id="historyPanel">
+      <summary>
+        <span>📜 Historial del sorteo (<strong id="historyCount">0</strong>)</span>
+        <span class="summary-hint">Ver registro de ganadores y ausentes</span>
+      </summary>
+      <div class="history-body">
+        <div id="historyEmpty" class="history-empty">Aún no se ha realizado ningún sorteo en esta sesión.</div>
+        <ul id="historyList" class="history-list"></ul>
+        <div class="history-actions">
+          <button type="button" class="chip-btn" id="btnExportLog">⬇️ Exportar acta (.txt)</button>
+          <button type="button" class="chip-btn danger" id="btnClearHistory">Borrar historial</button>
+        </div>
+      </div>
+    </details>
+
+    <footer class="shortcuts-hint">
+      Atajos del anfitrión: <kbd>1</kbd> Príncipe · <kbd>2</kbd> Princesa · <kbd>Espacio</kbd> Sortear · <kbd>M</kbd> Participantes · <kbd>F</kbd> Pantalla completa
+    </footer>
+  </main>
+
+  <!-- Centered Fullscreen Spin Spotlight -->
+  <div class="spin-overlay" id="spinOverlay" role="dialog" aria-modal="true" aria-label="Sorteo en curso" hidden>
+    <div class="spin-sunburst" id="spinSunburst" aria-hidden="true"></div>
+    <div class="spin-flash" id="spinFlash" aria-hidden="true"></div>
+    <div class="spin-shockwave" id="spinShockwave" aria-hidden="true"></div>
+
+    <div class="spin-countdown" id="spinCountdown" hidden aria-live="assertive">
+      <div class="countdown-label" id="countdownLabel">¡Prepárense!</div>
+      <div class="countdown-num" id="countdownNum">3</div>
+    </div>
+
+    <div class="spin-suspense" id="spinSuspense" hidden>¡Girando la ruleta real…!</div>
+
+    <div class="spin-stage" id="spinStage">
+      <div class="spin-slot" id="spinSlot1">
+        <div class="spin-crown" aria-hidden="true">
+          <svg viewBox="0 0 64 44" class="crown-svg">
+            <path d="M6 36L2 14l16 10 14-18 14 18 16-10-4 22z" fill="url(#goldGrad1)" stroke="#fff4cc" stroke-width="1.5" stroke-linejoin="round"/>
+            <rect x="7" y="36" width="50" height="5.5" rx="2.75" fill="url(#goldGrad1)" stroke="#fff4cc" stroke-width="1"/>
+            <circle cx="32" cy="5.5" r="3" fill="#ffdf7d"/>
+            <circle cx="20" cy="30" r="2.4" fill="#c8102e"/>
+            <circle cx="32" cy="28" r="2.9" fill="#1f9d63"/>
+            <circle cx="44" cy="30" r="2.4" fill="#c8102e"/>
+          </svg>
+        </div>
+        <div class="spin-role">Príncipe de Navidad</div>
+        <div class="spin-reel-window" id="spinWin1">
+          <span class="reel-pointer left" aria-hidden="true">▸</span>
+          <span class="reel-pointer right" aria-hidden="true">◂</span>
+          <div class="reel-track" id="spinReel1"></div>
+        </div>
+      </div>
+
+      <div class="spin-slot" id="spinSlot2">
+        <div class="spin-crown" aria-hidden="true">
+          <svg viewBox="0 0 64 44" class="crown-svg">
+            <path d="M8 36L4 16c6 4 11 5 15 1 3-3 7-7 13-13 6 6 10 10 13 13 4 4 9 3 15-1l-4 20z" fill="url(#goldGrad2)" stroke="#fff0d8" stroke-width="1.5" stroke-linejoin="round"/>
+            <rect x="9" y="36" width="46" height="5.5" rx="2.75" fill="url(#goldGrad2)" stroke="#fff0d8" stroke-width="1"/>
+            <circle cx="32" cy="4.5" r="3" fill="#ff7fa3"/>
+            <circle cx="20" cy="30" r="2.3" fill="#f7a1b8"/>
+            <circle cx="32" cy="28" r="3" fill="#e61c5d"/>
+            <circle cx="44" cy="30" r="2.3" fill="#f7a1b8"/>
+          </svg>
+        </div>
+        <div class="spin-role">Princesa de Navidad</div>
+        <div class="spin-reel-window" id="spinWin2">
+          <span class="reel-pointer left" aria-hidden="true">▸</span>
+          <span class="reel-pointer right" aria-hidden="true">◂</span>
+          <div class="reel-track" id="spinReel2"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="spin-actions" id="spinActions" hidden>
+      <button type="button" class="both-btn" id="btnSpinDone">✨ Continuar</button>
+      <button type="button" class="chip-btn" id="btnSpinAbsent">🔄 Ausente · Re-sortear</button>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="coronationModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" hidden>
+    <div class="modal-card">
+      <button type="button" class="modal-close" id="btnCloseModal" aria-label="Cerrar">✕</button>
+      <div class="modal-badge" id="modalBadge">Gran Sorteo de Navidad 2026</div>
+      <h2 id="modalTitle">¡Felicitaciones a la Corte Real!</h2>
+      <p class="modal-sub">Con alegría y espíritu navideño presentamos a nuestros ganadores</p>
+      <div class="modal-winners">
+        <div class="modal-winner prince">
+          <div class="modal-crown" aria-hidden="true">👑</div>
+          <span class="modal-role">Príncipe de Navidad</span>
+          <strong id="m1"></strong>
+        </div>
+        <div class="modal-winner princess">
+          <div class="modal-crown" aria-hidden="true">👑</div>
+          <span class="modal-role">Princesa de Navidad</span>
+          <strong id="m2"></strong>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="both-btn" id="btnModalDownload">🖼️ Descargar imagen conmemorativa</button>
+        <button type="button" class="chip-btn" id="btnModalCopy">📋 Copiar</button>
+        <button type="button" class="chip-btn" id="btnModalDismiss">Volver al escenario</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>

@@ -51,6 +51,16 @@
   </header>
 
   <main>
+    <div class="mode-tabs" role="tablist" aria-label="Secciones de la gala">
+      <button type="button" class="mode-tab active" id="tabBtnRaffle" role="tab" aria-selected="true" aria-controls="tabRaffle">
+        👑 Príncipe y Princesa
+      </button>
+      <button type="button" class="mode-tab" id="tabBtnAdmin" role="tab" aria-selected="false" aria-controls="tabAdmin">
+        🏆 Mejor Administrador
+      </button>
+    </div>
+
+    <div id="tabRaffle" role="tabpanel" aria-labelledby="tabBtnRaffle">
     <section class="hero">
       <div class="event-pill" id="eventBadgeDisplay">Gran Sorteo de Navidad 2026</div>
       <h1>
@@ -280,6 +290,130 @@
     <footer class="shortcuts-hint">
       Atajos del anfitrión: <kbd>1</kbd> Príncipe · <kbd>2</kbd> Princesa · <kbd>Espacio</kbd> Sortear · <kbd>M</kbd> Participantes · <kbd>F</kbd> Pantalla completa
     </footer>
+    </div>
+
+    <!-- Sección Mejor Administrador (QR + Votación + Premiación) -->
+    <section id="tabAdmin" class="admin-section" role="tabpanel" aria-labelledby="tabBtnAdmin" hidden>
+      <div class="hero">
+        <div class="event-pill">Reconocimiento Especial · Votación por QR</div>
+        <h1>
+          <span class="title-ornament" aria-hidden="true">✦</span>
+          Mejor Administrador
+          <span class="title-ornament" aria-hidden="true">✦</span>
+        </h1>
+        <p class="sub">Escanea el código QR con tu celular y elige <strong>a conciencia</strong> a la persona que ha destacado por su liderazgo, compromiso, apoyo y gestión.</p>
+      </div>
+
+      <div class="grid admin-grid">
+        <article class="card admin-qr-card">
+          <div class="card-head">
+            <h3>📱 Código QR para Votar</h3>
+            <span class="status-pill" id="adminConnStatus">Modo local</span>
+          </div>
+
+          <div class="qr-frame" id="qrFrame">
+            <img id="qrImage" alt="Código QR para votar por el Mejor Administrador" hidden>
+            <div class="qr-placeholder" id="qrPlaceholder">
+              <div style="font-size:40px;margin-bottom:8px;">📲</div>
+              <strong>Configura tu enlace público</strong>
+              <p>Pega abajo el enlace donde subiste <code>votar.html</code> (o un enlace de Google Forms) para generar el QR escaneable.</p>
+            </div>
+          </div>
+
+          <div class="qr-actions">
+            <button type="button" class="both-btn" id="btnQrFullscreen">⛶ Mostrar QR gigante</button>
+            <button type="button" class="chip-btn" id="btnCopyVoteUrl">📋 Copiar enlace</button>
+            <a class="chip-btn" id="btnOpenVotePage" href="votar.html" target="_blank" rel="noopener">↗ Abrir votación</a>
+            <label class="chip-btn" title="Si ya tienes una imagen de QR (ej. de Google Forms), súbela aquí">
+              🖼️ Subir QR
+              <input type="file" id="inputCustomQr" accept="image/*" hidden>
+            </label>
+          </div>
+
+          <div class="admin-config-fields">
+            <label class="field">
+              <span>Enlace para el QR (tu <code>votar.html</code> en línea o Google Forms)</span>
+              <input type="url" id="inputVoteUrl" placeholder="https://tusitio.com/votar.html">
+            </label>
+            <label class="field">
+              <span>URL de Google Apps Script (opcional, para recibir votos en vivo en Google Sheets)</span>
+              <input type="url" id="inputAdminApi" placeholder="https://script.google.com/macros/s/…/exec">
+            </label>
+            <p class="admin-help">
+              💡 <strong>Si lo subes a Vercel:</strong> ya incluye la API <code>api/votes.js</code>. Solo conecta <strong>Upstash Redis gratis</strong> desde <em>Vercel → Storage → Create Database → Upstash Redis</em> y redeploya. ¡Los votos de todos los celulares llegarán en vivo! Revisa <strong>CONFIGURACION-VOTACION.md</strong> para los 3 pasos.
+            </p>
+          </div>
+        </article>
+
+        <article class="card admin-control-card">
+          <div class="card-head">
+            <h3>🏆 Conteo y Premiación</h3>
+            <span class="pool-pill" id="adminTotalVotes">0 votos</span>
+          </div>
+
+          <div class="admin-winner-banner" id="adminWinnerBanner">
+            <div class="admin-trophy" aria-hidden="true">🏆</div>
+            <div class="admin-winner-label" id="adminWinnerLabel">Votación en curso (secreta)</div>
+            <div class="admin-winner-name" id="adminWinnerName">?</div>
+          </div>
+
+          <div class="admin-controls">
+            <button type="button" class="both-btn" id="btnAdminReveal">
+              🥁 Revelar Mejor Administrador (Top 3)
+            </button>
+            <div class="admin-control-row">
+              <button type="button" class="chip-btn" id="btnRefreshVotes">🔄 Actualizar votos</button>
+              <button type="button" class="chip-btn" id="btnToggleResults">👁️ Ver ranking</button>
+              <label class="check-pill">
+                <input type="checkbox" id="chkAutoRefresh">
+                <span>Auto (8s)</span>
+              </label>
+            </div>
+            <div class="admin-control-row">
+              <button type="button" class="chip-btn" id="btnAdminDemo">🧪 Probar con ejemplo</button>
+              <button type="button" class="chip-btn" id="btnAdminDownload">🖼️ Guardar imagen (PNG)</button>
+              <button type="button" class="chip-btn" id="btnAdminExport">⬇️ Exportar (.txt)</button>
+              <button type="button" class="chip-btn danger" id="btnAdminResetVotes">↺ Reiniciar</button>
+            </div>
+          </div>
+
+          <div class="msg" id="adminMsg" role="status" aria-live="polite"></div>
+
+          <div class="admin-results-box" id="adminResultsBox" hidden>
+            <h4>Ranking actual</h4>
+            <div id="adminResultsList" class="admin-results-list"></div>
+          </div>
+        </article>
+      </div>
+
+      <details class="history-panel" id="adminManualPanel">
+        <summary>
+          <span>✍️ Ingresar o ajustar votos manualmente (33 candidatos)</span>
+          <span class="summary-hint">Ideal si usas Google Forms o conteo en papel</span>
+        </summary>
+        <div class="history-body">
+          <p class="setup-note" style="margin-top:12px;">Ajusta el número de votos de cada administrador. El ranking y la premiación se actualizan al instante.</p>
+          <div class="manual-grid" id="adminManualGrid"></div>
+        </div>
+      </details>
+
+      <details class="history-panel" id="adminCandidatesPanel">
+        <summary>
+          <span>📋 Participantes registrados (<strong id="adminCandCount">33</strong>)</span>
+          <span class="summary-hint">Ver o editar lista de administradores</span>
+        </summary>
+        <div class="history-body">
+          <div class="admin-cand-preview" id="adminCandChips"></div>
+          <label class="field" style="margin-top:12px;">
+            <span>Editar lista (uno por línea, formato: <code>CÓDIGO NOMBRE</code>)</span>
+            <textarea id="adminListEditor" spellcheck="false" style="height:150px;"></textarea>
+          </label>
+          <div style="margin-top:8px;">
+            <button type="button" class="chip-btn" id="btnApplyAdminList">Guardar lista</button>
+          </div>
+        </div>
+      </details>
+    </section>
   </main>
 
   <!-- Centered Fullscreen Spin Spotlight -->
@@ -367,6 +501,65 @@
     </div>
   </div>
 
+  <!-- Giant QR Fullscreen Modal -->
+  <div class="modal-backdrop" id="qrModal" role="dialog" aria-modal="true" aria-label="Código QR para votar" hidden>
+    <div class="modal-card qr-modal-card">
+      <button type="button" class="modal-close" id="btnCloseQrModal" aria-label="Cerrar">✕</button>
+      <div class="modal-badge">Escanea con tu celular</div>
+      <h2>Vota por el Mejor Administrador</h2>
+      <p class="modal-sub">Elige a conciencia · Tu voto es secreto</p>
+      <div class="qr-modal-box">
+        <img id="qrModalImage" alt="Código QR grande para votar">
+      </div>
+      <div class="qr-modal-url" id="qrModalUrl"></div>
+      <div class="modal-actions" style="margin-top:16px;">
+        <button type="button" class="chip-btn" id="btnQrModalCopy">📋 Copiar enlace</button>
+        <button type="button" class="chip-btn" id="btnQrModalClose">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin Top 3 Podium Reveal Overlay -->
+  <div class="spin-overlay" id="adminRevealOverlay" role="dialog" aria-modal="true" aria-label="Premiación Mejor Administrador" hidden>
+    <div class="spin-sunburst" aria-hidden="true"></div>
+    <div class="spin-flash" id="adminFlash" aria-hidden="true"></div>
+    <div class="spin-shockwave" id="adminShockwave" aria-hidden="true"></div>
+
+    <div class="spin-countdown" id="adminCountdown" hidden>
+      <div class="countdown-label" id="adminCountLabel">¡Llegó el momento!</div>
+      <div class="countdown-num" id="adminCountNum">3</div>
+    </div>
+
+    <div class="spin-suspense" id="adminSuspense" hidden>¡Y el Mejor Administrador es…!</div>
+
+    <div class="podium-reveal" id="podiumReveal" hidden>
+      <div class="podium-card second" id="podium2" hidden>
+        <div class="podium-medal">🥈</div>
+        <div class="podium-rank">2.º Lugar</div>
+        <strong id="podiumName2">—</strong>
+        <span class="podium-votes" id="podiumVotes2">0 votos</span>
+      </div>
+      <div class="podium-card first" id="podium1" hidden>
+        <div class="podium-medal">🏆</div>
+        <div class="podium-rank">1.º Lugar · Mejor Administrador</div>
+        <strong id="podiumName1">—</strong>
+        <span class="podium-votes" id="podiumVotes1">0 votos</span>
+      </div>
+      <div class="podium-card third" id="podium3" hidden>
+        <div class="podium-medal">🥉</div>
+        <div class="podium-rank">3.º Lugar</div>
+        <strong id="podiumName3">—</strong>
+        <span class="podium-votes" id="podiumVotes3">0 votos</span>
+      </div>
+    </div>
+
+    <div class="spin-actions" id="adminRevealActions" hidden>
+      <button type="button" class="both-btn" id="btnRevealDownload">🖼️ Descargar imagen conmemorativa</button>
+      <button type="button" class="chip-btn" id="btnRevealClose">Volver al panel</button>
+    </div>
+  </div>
+
+  <script src="admin-data.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

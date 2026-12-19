@@ -1506,7 +1506,24 @@
       closeModal();
       return;
     }
+    if (ev.key === 'Escape' && !$('qrModal').hidden) {
+      $('qrModal').hidden = true;
+      return;
+    }
+    if (ev.key === 'Escape' && !$('adminRevealOverlay').hidden && !state.busy) {
+      stopDrumroll();
+      $('adminRevealOverlay').hidden = true;
+      return;
+    }
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ev.ctrlKey || ev.metaKey || ev.altKey) {
+      return;
+    }
+    if (ev.key.toLowerCase() === 'f') {
+      ev.preventDefault();
+      $('btnFullscreen').click();
+      return;
+    }
+    if (!$('tabAdmin').hidden) {
       return;
     }
     if (ev.key === '1') {
@@ -1529,9 +1546,6 @@
       state.presentation = !state.presentation;
       applyTogglesUI();
       saveState();
-    } else if (ev.key.toLowerCase() === 'f') {
-      ev.preventDefault();
-      $('btnFullscreen').click();
     }
   });
 
@@ -1564,6 +1578,781 @@
     updateCountsAndPools();
     renderHistory();
     startSnowIfEnabled();
+    initAdminModule();
+  }
+
+  /* -------------------- Mejor Administrador Module -------------------- */
+  const ADMIN_STORAGE_KEY = 'mejor_admin_panel_v1';
+  const adminState = {
+    activeTab: 'raffle',
+    candidates: Array.isArray(window.ADMIN_CANDIDATES) ? window.ADMIN_CANDIDATES.slice() : [],
+    votes: {}, // code -> count
+    totalVotes: 0,
+    voteUrl: '',
+    apiUrl: window.ADMIN_DEFAULT_ENDPOINT || '',
+    customQrData: '',
+    showResults: false,
+    revealed: false,
+    autoRefreshTimer: null,
+    serverBackend: 'local' // 'redis' | 'sheets' | 'local'
+  };
+
+  function isHttpOrigin() {
+    return window.location.protocol === 'http:' || window.location.protocol === 'https:';
+  }
+
+  function getActiveAdminApi() {
+    const manual = $('inputAdminApi').value.trim();
+    if (manual) return { url: manual, type: 'sheets' };
+    if (isHttpOrigin()) return { url: '/api/votes', type: 'vercel' };
+    return { url: '', type: 'local' };
+  }
+
+  function setAdminMsg(text) {
+    $('adminMsg').textContent = text || '';
+  }
+
+  function loadAdminState() {
+    try {
+      const raw = localStorage.getItem(ADMIN_STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (saved.activeTab === 'admin' || saved.activeTab === 'raffle') adminState.activeTab = saved.activeTab;
+      if (Array.isArray(saved.candidates) && saved.candidates.length) adminState.candidates = saved.candidates;
+      if (saved.votes && typeof saved.votes === 'object') adminState.votes = saved.votes;
+      if (typeof saved.voteUrl === 'string') adminState.voteUrl = saved.voteUrl;
+      if (typeof saved.apiUrl === 'string') adminState.apiUrl = saved.apiUrl;
+      if (typeof saved.customQrData === 'string') adminState.customQrData = saved.customQrData;
+      adminState.showResults = Boolean(saved.showResults);
+      adminState.revealed = Boolean(saved.revealed);
+    } catch {
+      // ignore
+    }
+  }
+
+  function saveAdminState() {
+    try {
+      localStorage.setItem(ADMIN_STORAGE_KEY, JSON.stringify({
+        activeTab: adminState.activeTab,
+        candidates: adminState.candidates,
+        votes: adminState.votes,
+        voteUrl: adminState.voteUrl,
+        apiUrl: adminState.apiUrl,
+        customQrData: adminState.customQrData,
+        showResults: adminState.showResults,
+        revealed: adminState.revealed
+      }));
+    } catch {
+      // ignore
+    }
+  }
+
+  function switchTab(tab) {
+    adminState.activeTab = tab;
+    const isAdmin = tab === 'admin';
+    $('tabRaffle').hidden = isAdmin;
+    $('tabAdmin').hidden = !isAdmin;
+    $('tabBtnRaffle').classList.toggle('active', !isAdmin);
+    $('tabBtnRaffle').setAttribute('aria-selected', String(!isAdmin));
+    $('tabBtnAdmin').classList.toggle('active', isAdmin);
+    $('tabBtnAdmin').setAttribute('aria-selected', String(isAdmin));
+    saveAdminState();
+  }
+
+  function getComputedVoteUrl() {
+    const manual = $('inputVoteUrl').value.trim();
+    const api = $('inputAdminApi').value.trim();
+    let base = manual;
+
+    if (!base && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
+      base = new URL('votar.html', window.location.href).href;
+    }
+    if (!base) return '';
+
+    const looksLikeVotar = /votar\.html/i.test(base);
+    if (looksLikeVotar) {
+      try {
+        const u = new URL(base);
+        if (api) u.searchParams.set('api', api);
+        const badge = $('inputBadge').value.trim();
+        if (badge) u.searchParams.set('evento', badge);
+        return u.toString();
+      } catch {
+        return base;
+      }
+    }
+    return base;
+  }
+
+  function updateQrPreview() {
+    const manualApi = $('inputAdminApi').value.trim();
+    const status = $('adminConnStatus');
+    if (manualApi || adminState.serverBackend === 'sheets') {
+      status.textContent = 'En vivo (Sheets)';
+      status.classList.add('live');
+    } else if (adminState.serverBackend === 'redis') {
+      status.textContent = 'En vivo (Vercel)';
+      status.classList.add('live');
+    } else {
+      status.textContent = 'Prueba local';
+      status.classList.remove('live');
+    }
+
+    const url = getComputedVoteUrl();
+    const openLink = $('btnOpenVotePage');
+    openLink.href = url || 'votar.html';
+
+    const img = $('qrImage');
+    const placeholder = $('qrPlaceholder');
+    const modalImg = $('qrModalImage');
+    const modalUrl = $('qrModalUrl');
+
+    if (adminState.customQrData) {
+      img.src = adminState.customQrData;
+      img.hidden = false;
+      placeholder.hidden = true;
+      modalImg.src = adminState.customQrData;
+      modalUrl.textContent = url || 'QR personalizado';
+      return;
+    }
+
+    if (!url) {
+      img.hidden = true;
+      placeholder.hidden = false;
+      placeholder.innerHTML = '<div style="font-size:40px;margin-bottom:8px;">📲</div><strong>Configura tu enlace público</strong><p>Pega abajo el enlace donde subiste <code>votar.html</code> (o un enlace de Google Forms) para generar el QR escaneable.</p>';
+      modalImg.removeAttribute('src');
+      modalUrl.textContent = 'Configura un enlace público para generar el QR';
+      return;
+    }
+
+    const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=480x480&margin=12&data=${encodeURIComponent(url)}`;
+    img.onerror = () => {
+      img.hidden = true;
+      placeholder.hidden = false;
+      placeholder.innerHTML = '<div style="font-size:36px;margin-bottom:6px;">🌐</div><strong>Sin conexión para generar QR</strong><p>Conéctate a internet para mostrar el QR automáticamente o usa el botón <b>Subir QR</b>.</p>';
+    };
+    img.onload = () => {
+      img.hidden = false;
+      placeholder.hidden = true;
+    };
+    img.src = qrSrc;
+    modalImg.src = qrSrc;
+    modalUrl.textContent = url;
+  }
+
+  function getSortedRanking() {
+    const ranked = adminState.candidates.map((c) => ({
+      code: c.code,
+      name: c.name,
+      label: window.formatAdminLabel ? window.formatAdminLabel(c) : `${c.code} ${c.name}`,
+      votes: Math.max(0, Number(adminState.votes[c.code] || 0))
+    }));
+    ranked.sort((a, b) => b.votes - a.votes || a.label.localeCompare(b.label, 'es'));
+    return ranked;
+  }
+
+  function renderAdminViews() {
+    const ranked = getSortedRanking();
+    const total = ranked.reduce((sum, item) => sum + item.votes, 0);
+    adminState.totalVotes = total;
+
+    $('adminTotalVotes').textContent = `${total} ${total === 1 ? 'voto' : 'votos'}`;
+    $('adminCandCount').textContent = String(adminState.candidates.length);
+
+    // Winner banner
+    const banner = $('adminWinnerBanner');
+    if (adminState.revealed && total > 0 && ranked[0]) {
+      banner.classList.add('revealed');
+      $('adminWinnerLabel').textContent = `🏆 Mejor Administrador (${ranked[0].votes} ${ranked[0].votes === 1 ? 'voto' : 'votos'})`;
+      $('adminWinnerName').textContent = ranked[0].label;
+    } else {
+      banner.classList.remove('revealed');
+      $('adminWinnerLabel').textContent = total > 0 ? 'Votación secreta lista para revelar' : 'Votación en curso (secreta)';
+      $('adminWinnerName').textContent = total > 0 ? '🤫 ?' : '?';
+    }
+
+    // Results box
+    $('adminResultsBox').hidden = !adminState.showResults;
+    $('btnToggleResults').textContent = adminState.showResults ? '🙈 Ocultar ranking' : '👁️ Ver ranking';
+
+    if (adminState.showResults) {
+      const list = $('adminResultsList');
+      list.innerHTML = '';
+      const maxVotes = Math.max(1, ranked[0]?.votes || 1);
+      const visible = ranked.filter((r) => r.votes > 0);
+      const rows = visible.length ? visible : ranked.slice(0, 10);
+
+      rows.forEach((r, idx) => {
+        const pct = total > 0 ? Math.round((r.votes / total) * 100) : 0;
+        const row = document.createElement('div');
+        row.className = 'res-row';
+
+        const head = document.createElement('div');
+        head.className = 'res-head';
+
+        const nm = document.createElement('span');
+        nm.className = 'res-name';
+        nm.textContent = `${idx + 1}. ${r.label}`;
+
+        const val = document.createElement('span');
+        val.className = 'res-val';
+        val.textContent = `${r.votes} (${pct}%)`;
+
+        head.append(nm, val);
+
+        const bg = document.createElement('div');
+        bg.className = 'res-bar-bg';
+
+        const fill = document.createElement('div');
+        fill.className = 'res-bar-fill';
+        fill.style.width = `${r.votes > 0 ? Math.max(4, (r.votes / maxVotes) * 100) : 0}%`;
+
+        bg.appendChild(fill);
+        row.append(head, bg);
+        list.appendChild(row);
+      });
+    }
+
+    // Candidate chips
+    const chips = $('adminCandChips');
+    chips.innerHTML = '';
+    const chipFrag = document.createDocumentFragment();
+    adminState.candidates.forEach((c) => {
+      const span = document.createElement('span');
+      span.className = 'cand-chip';
+      const b = document.createElement('b');
+      b.textContent = c.code;
+      span.append(b, document.createTextNode(c.name));
+      chipFrag.appendChild(span);
+    });
+    chips.appendChild(chipFrag);
+  }
+
+  function renderManualInputs() {
+    const grid = $('adminManualGrid');
+    grid.innerHTML = '';
+    const frag = document.createDocumentFragment();
+
+    adminState.candidates.forEach((c) => {
+      const row = document.createElement('label');
+      row.className = 'manual-item';
+
+      const span = document.createElement('span');
+      span.title = `${c.code} ${c.name}`;
+      span.textContent = `${c.code} ${c.name}`;
+
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = '0';
+      input.step = '1';
+      input.value = String(Number(adminState.votes[c.code] || 0));
+      input.addEventListener('input', () => {
+        const val = Math.max(0, parseInt(input.value, 10) || 0);
+        adminState.votes[c.code] = val;
+        renderAdminViews();
+        saveAdminState();
+      });
+
+      row.append(span, input);
+      frag.appendChild(row);
+    });
+    grid.appendChild(frag);
+  }
+
+  function reloadLocalVotes() {
+    try {
+      const raw = localStorage.getItem(ADMIN_STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (saved && saved.votes && typeof saved.votes === 'object') {
+        adminState.votes = saved.votes;
+        renderManualInputs();
+        renderAdminViews();
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  async function fetchLiveVotes(silent = false) {
+    const target = getActiveAdminApi();
+
+    if (!target.url) {
+      reloadLocalVotes();
+      if (!silent) {
+        setAdminMsg(`Votos locales actualizados: ${adminState.totalVotes}. Para juntar votos de todos los celulares en Vercel, conecta Upstash Redis (ver CONFIGURACION-VOTACION.md).`);
+      }
+      return;
+    }
+
+    try {
+      if (!silent) {
+        setAdminMsg(target.type === 'vercel' ? 'Actualizando votos desde Vercel…' : 'Actualizando votos desde Google Sheets…');
+      }
+      const sep = target.url.includes('?') ? '&' : '?';
+      const resp = await fetch(`${target.url}${sep}action=results&round=2026&_=${Date.now()}`, { cache: 'no-store' });
+      if (!resp.ok) throw new Error('HTTP error');
+      const data = await resp.json();
+
+      if (target.type === 'vercel' && data && data.backend === 'unconfigured') {
+        adminState.serverBackend = 'local';
+        reloadLocalVotes();
+        updateQrPreview();
+        if (!silent) {
+          setAdminMsg(`Modo prueba local (${adminState.totalVotes} votos en este navegador). En Vercel → Storage agrega Upstash Redis gratis para recibir votos de todos los celulares.`);
+        }
+        return;
+      }
+
+      if (data && (data.backend === 'redis' || data.backend === 'sheets')) {
+        adminState.serverBackend = data.backend;
+      } else if (target.type === 'sheets') {
+        adminState.serverBackend = 'sheets';
+      }
+
+      const counts = data && data.counts ? data.counts : {};
+      adminState.votes = {};
+      for (const [k, v] of Object.entries(counts)) {
+        adminState.votes[String(k).toUpperCase()] = Math.max(0, Number(v) || 0);
+      }
+      updateQrPreview();
+      renderManualInputs();
+      renderAdminViews();
+      saveAdminState();
+      if (!silent) {
+        setAdminMsg(`✅ Votos actualizados en vivo: ${adminState.totalVotes} recibidos.`);
+      }
+    } catch {
+      if (target.type === 'vercel') {
+        adminState.serverBackend = 'local';
+        reloadLocalVotes();
+        updateQrPreview();
+        if (!silent) {
+          setAdminMsg(`Usando votos locales (${adminState.totalVotes}). Verifica que la carpeta api/votes.js esté subida en Vercel.`);
+        }
+      } else if (!silent) {
+        setAdminMsg('No se pudo conectar con Google Apps Script. Revisa la URL y los permisos de acceso.');
+      }
+    }
+  }
+
+  function updateAutoRefresh() {
+    if (adminState.autoRefreshTimer) {
+      clearInterval(adminState.autoRefreshTimer);
+      adminState.autoRefreshTimer = null;
+    }
+    if ($('chkAutoRefresh').checked && getActiveAdminApi().url) {
+      adminState.autoRefreshTimer = setInterval(() => fetchLiveVotes(true), 8000);
+    }
+  }
+
+  function triggerAdminImpact() {
+    const overlay = $('adminRevealOverlay');
+    const flash = $('adminFlash');
+    const wave = $('adminShockwave');
+    overlay.classList.remove('impact');
+    flash.classList.remove('boom');
+    wave.classList.remove('boom');
+    void overlay.offsetWidth;
+    overlay.classList.add('impact');
+    flash.classList.add('boom');
+    wave.classList.add('boom');
+  }
+
+  async function revealAdminWinner() {
+    if (state.busy) return;
+    const ranked = getSortedRanking();
+    const total = ranked.reduce((sum, r) => sum + r.votes, 0);
+    if (total <= 0) {
+      setAdminMsg('Aún no hay votos registrados. Actualiza desde Google Sheets, ingresa votos o usa "Probar con ejemplo".');
+      return;
+    }
+
+    ensureAudio();
+    setBusy(true);
+    const overlay = $('adminRevealOverlay');
+    const cd = $('adminCountdown');
+    const cdNum = $('adminCountNum');
+    const cdLabel = $('adminCountLabel');
+    const suspense = $('adminSuspense');
+    const podium = $('podiumReveal');
+    const actions = $('adminRevealActions');
+
+    overlay.classList.remove('tension', 'celebrating', 'impact');
+    $('podium1').hidden = true;
+    $('podium2').hidden = true;
+    $('podium3').hidden = true;
+    podium.hidden = true;
+    actions.hidden = true;
+    suspense.hidden = true;
+    cd.hidden = false;
+    overlay.hidden = false;
+
+    if (state.countdown) {
+      cdLabel.textContent = '¡Premiación al Mejor Administrador!';
+      for (const s of [{ n: 3, t: '3' }, { n: 2, t: '2' }, { n: 1, t: '1' }, { n: 0, t: '¡YA!' }]) {
+        cdNum.textContent = s.t;
+        cdNum.classList.remove('pop');
+        void cdNum.offsetWidth;
+        cdNum.classList.add('pop');
+        playCountdownBeat(s.n);
+        await wait(s.n === 0 ? 400 : 560);
+      }
+    }
+
+    cd.hidden = true;
+    podium.hidden = false;
+    suspense.hidden = false;
+    overlay.classList.add('tension');
+    startDrumroll();
+
+    const fillSlot = (idx, item) => {
+      const rank = idx + 1;
+      $(`podiumName${rank}`).textContent = item ? item.label : '—';
+      $(`podiumVotes${rank}`).textContent = item ? `${item.votes} ${item.votes === 1 ? 'voto' : 'votos'}` : '0 votos';
+    };
+
+    // 3rd place
+    if (ranked[2] && ranked[2].votes > 0) {
+      suspense.textContent = '🥁 En tercer lugar…';
+      suspense.classList.add('hype');
+      await wait(1200);
+      fillSlot(2, ranked[2]);
+      $('podium3').hidden = false;
+      playWinChime();
+      burstFromElement($('podium3'), 55);
+      await wait(1350);
+    }
+
+    // 2nd place
+    if (ranked[1] && ranked[1].votes > 0) {
+      suspense.textContent = '🥁 En segundo lugar…';
+      await wait(1250);
+      fillSlot(1, ranked[1]);
+      $('podium2').hidden = false;
+      playWinChime();
+      burstFromElement($('podium2'), 70);
+      await wait(1550);
+    }
+
+    // 1st place grand finale
+    suspense.textContent = '👑 ¡Y el Mejor Administrador es…! 👑';
+    await wait(1450);
+    stopDrumroll();
+
+    overlay.classList.remove('tension');
+    overlay.classList.add('celebrating');
+    fillSlot(0, ranked[0]);
+    $('podium1').hidden = false;
+    triggerAdminImpact();
+    playImpactBoom();
+    playCoronationFanfare();
+    grandCelebrationBurst();
+    suspense.textContent = `🏆 ¡Felicitaciones ${ranked[0].label}! 🏆`;
+
+    adminState.revealed = true;
+    adminState.showResults = true;
+    renderAdminViews();
+    saveAdminState();
+    actions.hidden = false;
+    setBusy(false);
+  }
+
+  function downloadAdminCertificatePNG() {
+    const ranked = getSortedRanking();
+    const total = ranked.reduce((s, r) => s + r.votes, 0);
+    if (!total || !ranked[0]) {
+      setAdminMsg('No hay resultados todavía para generar la imagen.');
+      return;
+    }
+
+    const W = 1200;
+    const H = 675;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#18050b');
+    bg.addColorStop(0.5, '#3b0e1c');
+    bg.addColorStop(1, '#0d2a1c');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const glow = ctx.createRadialGradient(W / 2, 180, 20, W / 2, 220, 540);
+    glow.addColorStop(0, 'rgba(245, 201, 98, 0.3)');
+    glow.addColorStop(1, 'rgba(245, 201, 98, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.strokeStyle = '#f5c962';
+    ctx.lineWidth = 4;
+    roundRect(ctx, 28, 28, W - 56, H - 56, 28);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 232, 163, 0.4)';
+    ctx.lineWidth = 1.5;
+    roundRect(ctx, 42, 42, W - 84, H - 84, 22);
+    ctx.stroke();
+
+    const badge = ($('inputBadge').value.trim() || DEFAULT_BADGE).toUpperCase();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffe8a3';
+    ctx.font = '700 20px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(`✦  ${badge}  ✦`, W / 2, 102);
+
+    ctx.fillStyle = '#f5c962';
+    ctx.font = '700 48px Georgia, serif';
+    ctx.fillText('Reconocimiento: Mejor Administrador', W / 2, 168);
+
+    ctx.fillStyle = 'rgba(255, 244, 224, 0.09)';
+    roundRect(ctx, 200, 210, 800, 220, 26);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(245, 201, 98, 0.85)';
+    ctx.lineWidth = 3;
+    roundRect(ctx, 200, 210, 800, 220, 26);
+    ctx.stroke();
+
+    ctx.font = '50px "Segoe UI Emoji", sans-serif';
+    ctx.fillText('🏆', W / 2, 280);
+
+    ctx.fillStyle = '#fff6e6';
+    let fontSize = 52;
+    ctx.font = `700 ${fontSize}px Georgia, serif`;
+    while (ctx.measureText(ranked[0].label).width > 740 && fontSize > 26) {
+      fontSize -= 2;
+      ctx.font = `700 ${fontSize}px Georgia, serif`;
+    }
+    ctx.fillText(ranked[0].label, W / 2, 348);
+
+    ctx.fillStyle = '#ffe8a3';
+    ctx.font = '700 22px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(`${ranked[0].votes} votos de ${total} totales`, W / 2, 396);
+
+    // 2nd & 3rd summary
+    ctx.fillStyle = '#e5cbbe';
+    ctx.font = '600 20px "Segoe UI", system-ui, sans-serif';
+    const runners = [];
+    if (ranked[1] && ranked[1].votes > 0) runners.push(`🥈 ${ranked[1].label} (${ranked[1].votes})`);
+    if (ranked[2] && ranked[2].votes > 0) runners.push(`🥉 ${ranked[2].label} (${ranked[2].votes})`);
+    if (runners.length) {
+      ctx.fillText(runners.join('    ·    '), W / 2, 492);
+    }
+
+    ctx.fillStyle = '#dfc3b4';
+    ctx.font = '500 20px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('¡Gracias por tu liderazgo, compromiso y apoyo durante todo el año!', W / 2, 558);
+
+    ctx.fillStyle = 'rgba(245, 201, 98, 0.78)';
+    ctx.font = '600 16px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(new Date().toLocaleDateString('es', { year: 'numeric', month: 'long', day: 'numeric' }), W / 2, 600);
+
+    const a = document.createElement('a');
+    a.download = 'mejor-administrador-navidad.png';
+    a.href = canvas.toDataURL('image/png');
+    a.click();
+    setAdminMsg('🖼️ Imagen conmemorativa descargada.');
+  }
+
+  function exportAdminResultsTxt() {
+    const ranked = getSortedRanking();
+    const total = ranked.reduce((s, r) => s + r.votes, 0);
+    const badge = $('inputBadge').value.trim() || DEFAULT_BADGE;
+    const lines = [
+      `${badge} — Resultados Mejor Administrador`,
+      `Fecha: ${new Date().toLocaleString('es')}`,
+      `Total de votos: ${total}`,
+      '--------------------------------------------------',
+      ...ranked.map((r, i) => `${i + 1}. ${r.label} — ${r.votes} votos (${total ? Math.round((r.votes / total) * 100) : 0}%)`)
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'resultados-mejor-administrador.txt';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setAdminMsg('⬇️ Resultados exportados correctamente.');
+  }
+
+  function initAdminModule() {
+    loadAdminState();
+    $('inputVoteUrl').value = adminState.voteUrl;
+    $('inputAdminApi').value = adminState.apiUrl;
+    $('adminListEditor').value = adminState.candidates.map((c) => `${c.code} ${c.name}`).join('\n');
+
+    $('tabBtnRaffle').addEventListener('click', () => switchTab('raffle'));
+    $('tabBtnAdmin').addEventListener('click', () => switchTab('admin'));
+
+    $('inputVoteUrl').addEventListener('input', () => {
+      adminState.voteUrl = $('inputVoteUrl').value.trim();
+      adminState.customQrData = '';
+      updateQrPreview();
+      saveAdminState();
+    });
+
+    $('inputAdminApi').addEventListener('input', () => {
+      adminState.apiUrl = $('inputAdminApi').value.trim();
+      updateQrPreview();
+      updateAutoRefresh();
+      saveAdminState();
+    });
+
+    $('inputBadge').addEventListener('input', updateQrPreview);
+
+    $('inputCustomQr').addEventListener('change', (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        adminState.customQrData = String(reader.result || '');
+        updateQrPreview();
+        saveAdminState();
+        setAdminMsg('🖼️ Imagen de QR personalizada cargada.');
+      };
+      reader.readAsDataURL(file);
+      ev.target.value = '';
+    });
+
+    const copyVoteLink = async () => {
+      const url = getComputedVoteUrl();
+      if (!url) {
+        setAdminMsg('Primero ingresa un enlace público para poder copiarlo.');
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(url);
+        setAdminMsg('✅ Enlace de votación copiado.');
+      } catch {
+        setAdminMsg(`Enlace: ${url}`);
+      }
+    };
+
+    $('btnCopyVoteUrl').addEventListener('click', copyVoteLink);
+    $('btnQrModalCopy').addEventListener('click', copyVoteLink);
+
+    $('btnQrFullscreen').addEventListener('click', () => {
+      if (!getComputedVoteUrl() && !adminState.customQrData) {
+        setAdminMsg('Agrega primero el enlace de votación o sube una imagen de QR.');
+        return;
+      }
+      updateQrPreview();
+      $('qrModal').hidden = false;
+    });
+    $('btnCloseQrModal').addEventListener('click', () => { $('qrModal').hidden = true; });
+    $('btnQrModalClose').addEventListener('click', () => { $('qrModal').hidden = true; });
+    $('qrModal').addEventListener('click', (ev) => {
+      if (ev.target === $('qrModal')) $('qrModal').hidden = true;
+    });
+
+    $('btnRefreshVotes').addEventListener('click', () => fetchLiveVotes(false));
+    $('chkAutoRefresh').addEventListener('change', updateAutoRefresh);
+
+    $('btnToggleResults').addEventListener('click', () => {
+      adminState.showResults = !adminState.showResults;
+      renderAdminViews();
+      saveAdminState();
+    });
+
+    $('btnAdminReveal').addEventListener('click', revealAdminWinner);
+    $('btnRevealClose').addEventListener('click', () => {
+      stopDrumroll();
+      $('adminRevealOverlay').hidden = true;
+    });
+    $('btnRevealDownload').addEventListener('click', downloadAdminCertificatePNG);
+    $('btnAdminDownload').addEventListener('click', downloadAdminCertificatePNG);
+    $('btnAdminExport').addEventListener('click', exportAdminResultsTxt);
+
+    $('btnAdminDemo').addEventListener('click', () => {
+      adminState.votes = {};
+      adminState.candidates.forEach((c) => { adminState.votes[c.code] = 0; });
+      const sampleTotal = 48;
+      for (let i = 0; i < sampleTotal; i++) {
+        const pick = adminState.candidates[rnd(adminState.candidates.length)];
+        adminState.votes[pick.code] = (adminState.votes[pick.code] || 0) + 1;
+      }
+      adminState.revealed = false;
+      renderManualInputs();
+      renderAdminViews();
+      saveAdminState();
+      setAdminMsg('🧪 Se cargaron 48 votos de prueba. ¡Pulsa "Revelar Mejor Administrador" para ver la premiación!');
+    });
+
+    $('btnAdminResetVotes').addEventListener('click', async () => {
+      if (adminState.serverBackend === 'redis') {
+        const ok = confirm('¿Seguro que quieres borrar TODOS los votos guardados en Vercel Redis para iniciar desde cero?');
+        if (!ok) return;
+        try {
+          const resp = await fetch('/api/votes', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'reset', round: '2026' })
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || data.ok === false) {
+            setAdminMsg(data.message || 'No se pudo reiniciar en el servidor.');
+            return;
+          }
+        } catch {
+          setAdminMsg('Error de conexión al reiniciar los votos.');
+          return;
+        }
+      }
+      adminState.votes = {};
+      adminState.revealed = false;
+      try { localStorage.removeItem('mejor_admin_votado_2026'); } catch {}
+      renderManualInputs();
+      renderAdminViews();
+      saveAdminState();
+      setAdminMsg('Conteo reiniciado a 0.');
+    });
+
+    $('btnApplyAdminList').addEventListener('click', () => {
+      const lines = $('adminListEditor').value.split(/\r?\n/);
+      const parsed = lines.map((l) => window.parseAdminLine(l)).filter(Boolean);
+      if (!parsed.length) {
+        setAdminMsg('La lista no puede quedar vacía.');
+        return;
+      }
+      adminState.candidates = parsed;
+      renderManualInputs();
+      renderAdminViews();
+      saveAdminState();
+      setAdminMsg(`Lista actualizada con ${parsed.length} administradores.`);
+    });
+
+    switchTab(adminState.activeTab);
+    updateQrPreview();
+    renderManualInputs();
+    renderAdminViews();
+
+    // Sync local test votes instantaneously across tabs in the same browser
+    window.addEventListener('storage', (ev) => {
+      if (ev.key === ADMIN_STORAGE_KEY && adminState.serverBackend === 'local') {
+        reloadLocalVotes();
+        setAdminMsg(`✅ Nuevo voto recibido en prueba local (${adminState.totalVotes} votos).`);
+      }
+    });
+
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        const ch = new BroadcastChannel('mejor_admin_votes');
+        ch.addEventListener('message', (ev) => {
+          if (ev.data && ev.data.type === 'vote' && adminState.serverBackend === 'local') {
+            reloadLocalVotes();
+            setAdminMsg(`✅ Nuevo voto recibido en prueba local (${adminState.totalVotes} votos).`);
+          }
+        });
+      } catch {
+        // ignore
+      }
+    }
+
+    // Auto-check Vercel /api/votes or Google Apps Script when hosted on http/https
+    if (getActiveAdminApi().url) {
+      fetchLiveVotes(true);
+    }
   }
 
   init();

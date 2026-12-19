@@ -340,7 +340,7 @@
               <input type="url" id="inputAdminApi" placeholder="https://script.google.com/macros/s/…/exec">
             </label>
             <p class="admin-help">
-              💡 <strong>Si lo subes a Vercel:</strong> ya incluye la API <code>api/votes.js</code>. Solo conecta <strong>Upstash Redis gratis</strong> desde <em>Vercel → Storage → Create Database → Upstash Redis</em> y redeploya. ¡Los votos de todos los celulares llegarán en vivo! Revisa <strong>CONFIGURACION-VOTACION.md</strong> para los 3 pasos.
+              💡 <strong>Si lo subes a Vercel:</strong> ya incluye la API <code>api/votes.js</code>. Solo conecta <strong>Upstash Redis gratis</strong> desde <em>Vercel → Storage → Create Database → Upstash Redis</em>, pulsa <strong>Connect to Project</strong> y luego <strong>Redeploy</strong>. <a id="btnCheckApiLink" href="/api/votes" target="_blank" rel="noopener" style="color:var(--gold-bright);text-decoration:underline;">Verificar conexión (/api/votes)</a>
             </p>
           </div>
         </article>
@@ -365,8 +365,8 @@
               <button type="button" class="chip-btn" id="btnRefreshVotes">🔄 Actualizar votos</button>
               <button type="button" class="chip-btn" id="btnToggleResults">👁️ Ver ranking</button>
               <label class="check-pill">
-                <input type="checkbox" id="chkAutoRefresh">
-                <span>Auto (8s)</span>
+                <input type="checkbox" id="chkAutoRefresh" checked>
+                <span>Auto (5s)</span>
               </label>
             </div>
             <div class="admin-control-row">
@@ -512,6 +512,7 @@
         <img id="qrModalImage" alt="Código QR grande para votar">
       </div>
       <div class="qr-modal-url" id="qrModalUrl"></div>
+      <div class="qr-modal-live" id="qrModalLive">0 votos recibidos</div>
       <div class="modal-actions" style="margin-top:16px;">
         <button type="button" class="chip-btn" id="btnQrModalCopy">📋 Copiar enlace</button>
         <button type="button" class="chip-btn" id="btnQrModalClose">Cerrar</button>

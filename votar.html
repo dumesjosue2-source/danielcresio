@@ -605,9 +605,22 @@
       });
 
       const previous = getSavedVote();
-      if (previous && previous.code) {
-        showThanks(previous, Boolean(previous.localOnly));
+      if (previous && previous.code && !previous.localOnly) {
+        showThanks(previous, false);
         return;
+      }
+
+      async function initVotingPage() {
+        await detectBackend();
+        const isLive = serverMode === 'redis' || serverMode === 'sheets';
+        if (previous && previous.code && previous.localOnly && !isLive) {
+          showThanks(previous, true);
+          return;
+        }
+        // If server is now live, clear old local-only test vote so user can cast a real vote
+        if (previous && previous.localOnly && isLive) {
+          try { localStorage.removeItem(votedKey); } catch {}
+        }
       }
 
       function renderGrid(filter = '') {
@@ -753,7 +766,7 @@
         }
       });
 
-      detectBackend();
+      initVotingPage();
       renderGrid('');
     })();
   </script>

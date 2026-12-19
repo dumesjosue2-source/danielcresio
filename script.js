@@ -1761,6 +1761,14 @@
 
     $('adminTotalVotes').textContent = `${total} ${total === 1 ? 'voto' : 'votos'}`;
     $('adminCandCount').textContent = String(adminState.candidates.length);
+    const qrLive = $('qrModalLive');
+    if (qrLive) {
+      const isLive = adminState.serverBackend === 'redis' || adminState.serverBackend === 'sheets';
+      qrLive.classList.toggle('live', isLive);
+      qrLive.textContent = isLive
+        ? `🟢 ${total} ${total === 1 ? 'voto recibido en vivo' : 'votos recibidos en vivo'}`
+        : `Prueba local · ${total} ${total === 1 ? 'voto' : 'votos'}`;
+    }
 
     // Winner banner
     const banner = $('adminWinnerBanner');
@@ -1848,6 +1856,7 @@
       input.type = 'number';
       input.min = '0';
       input.step = '1';
+      input.dataset.code = c.code;
       input.value = String(Number(adminState.votes[c.code] || 0));
       input.addEventListener('input', () => {
         const val = Math.max(0, parseInt(input.value, 10) || 0);
@@ -1862,6 +1871,22 @@
     grid.appendChild(frag);
   }
 
+  function syncManualInputsValues() {
+    const grid = $('adminManualGrid');
+    const active = document.activeElement;
+    if (active && grid.contains(active)) return; // Don't disturb typing
+    const inputs = grid.querySelectorAll('input[data-code]');
+    if (!inputs.length) {
+      renderManualInputs();
+      return;
+    }
+    inputs.forEach((inp) => {
+      const code = inp.dataset.code;
+      const nextVal = String(Number(adminState.votes[code] || 0));
+      if (inp.value !== nextVal) inp.value = nextVal;
+    });
+  }
+
   function reloadLocalVotes() {
     try {
       const raw = localStorage.getItem(ADMIN_STORAGE_KEY);
@@ -1869,7 +1894,7 @@
       const saved = JSON.parse(raw);
       if (saved && saved.votes && typeof saved.votes === 'object') {
         adminState.votes = saved.votes;
-        renderManualInputs();
+        syncManualInputsValues();
         renderAdminViews();
       }
     } catch {
@@ -1920,7 +1945,7 @@
         adminState.votes[String(k).toUpperCase()] = Math.max(0, Number(v) || 0);
       }
       updateQrPreview();
-      renderManualInputs();
+      syncManualInputsValues();
       renderAdminViews();
       saveAdminState();
       if (!silent) {
@@ -1946,7 +1971,11 @@
       adminState.autoRefreshTimer = null;
     }
     if ($('chkAutoRefresh').checked && getActiveAdminApi().url) {
-      adminState.autoRefreshTimer = setInterval(() => fetchLiveVotes(true), 8000);
+      adminState.autoRefreshTimer = setInterval(() => {
+        if (adminState.serverBackend === 'redis' || adminState.serverBackend === 'sheets') {
+          fetchLiveVotes(true);
+        }
+      }, 5000);
     }
   }
 
@@ -2269,6 +2298,10 @@
     $('btnAdminExport').addEventListener('click', exportAdminResultsTxt);
 
     $('btnAdminDemo').addEventListener('click', () => {
+      if (adminState.serverBackend === 'redis' || adminState.serverBackend === 'sheets') {
+        $('chkAutoRefresh').checked = false;
+        updateAutoRefresh();
+      }
       adminState.votes = {};
       adminState.candidates.forEach((c) => { adminState.votes[c.code] = 0; });
       const sampleTotal = 48;
@@ -2277,10 +2310,10 @@
         adminState.votes[pick.code] = (adminState.votes[pick.code] || 0) + 1;
       }
       adminState.revealed = false;
-      renderManualInputs();
+      syncManualInputsValues();
       renderAdminViews();
       saveAdminState();
-      setAdminMsg('🧪 Se cargaron 48 votos de prueba. ¡Pulsa "Revelar Mejor Administrador" para ver la premiación!');
+      setAdminMsg('🧪 Se cargaron 48 votos de prueba (solo visuales; no alteran los votos reales). Pulsa "Actualizar votos" para volver al conteo real.');
     });
 
     $('btnAdminResetVotes').addEventListener('click', async () => {
@@ -2355,7 +2388,7 @@
 
     // Auto-check Vercel /api/votes or Google Apps Script when hosted on http/https
     if (getActiveAdminApi().url) {
-      fetchLiveVotes(true);
+      fetchLiveVotes(true).finally(() => updateAutoRefresh());
     }
   }
 
